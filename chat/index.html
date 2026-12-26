@@ -70,9 +70,15 @@
     logEl.appendChild(el); scroll();
   }
   sys("欢迎来到 coax 聊天室 🍯");
-  fetch(API+"/history").then(function(r){return r.json();}).then(function(d){
-    (d.messages||[]).forEach(render);
-  }).catch(function(){});
+  function poll(){
+    fetch(API+"/history").then(function(r){return r.json();}).then(function(d){
+      (d.messages||[]).forEach(render);
+      if(statusEl.textContent==="重连中…"||statusEl.textContent==="连接中…") statusEl.textContent="已连接";
+      sendEl.disabled=false;
+    }).catch(function(){});
+  }
+  poll();
+  setInterval(poll, 3000);
   var es = new EventSource(API+"/events");
   es.onopen = function(){ statusEl.textContent="已连接"; sendEl.disabled=false; };
   es.onerror = function(){ statusEl.textContent="重连中…"; };
