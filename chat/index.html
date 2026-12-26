@@ -78,7 +78,7 @@
     }).catch(function(){});
   }
   poll();
-  setInterval(poll, 3000);
+  setInterval(poll, 1000);
   var es = new EventSource(API+"/events");
   es.onopen = function(){ statusEl.textContent="已连接"; sendEl.disabled=false; };
   es.onerror = function(){ statusEl.textContent="重连中…"; };
