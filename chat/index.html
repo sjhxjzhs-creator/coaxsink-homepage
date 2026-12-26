@@ -25,10 +25,21 @@
   #text{flex:1}
   button{border:0;border-radius:10px;padding:10px 16px;background:var(--honey);font-weight:700;font-size:15px;cursor:pointer}
   button:disabled{opacity:.5}
-  .msg img,.msg video{max-width:100%;border-radius:10px;display:block;margin-top:4px}.msg audio{width:240px;max-width:100%;margin-top:4px}#fileBtn{padding:10px 12px}.hint{font-size:11px;color:var(--muted);padding:0 12px 8px;background:#fffdf7}
+  .msg img,.msg video{max-width:100%;border-radius:10px;display:block;margin-top:4px}.msg audio{width:240px;max-width:100%;margin-top:4px}#fileBtn{padding:10px 12px}#gate{position:fixed;inset:0;background:radial-gradient(1000px 600px at 50% -10%,#2c3a6e,#1b2340);display:flex;align-items:center;justify-content:center;z-index:10}
+#gate .card{background:#fff8ec;border-radius:18px;padding:28px 24px;width:min(320px,88vw);text-align:center;box-shadow:0 12px 40px rgba(0,0,0,.4)}
+#gate h2{margin:0 0 6px;font-size:20px}#gate p{margin:0 0 16px;color:#8a7a63;font-size:13px}
+#gate input{width:100%;text-align:center;margin-bottom:10px}#gate button{width:100%}
+#gateErr{color:#c0392b;font-size:13px;min-height:18px;margin-top:8px}
+.hint{font-size:11px;color:var(--muted);padding:0 12px 8px;background:#fffdf7}
 </style>
 </head>
 <body>
+<div id="gate"><div class="card">
+  <h2>🍯 coax 聊天室</h2><p>输对密码才能进</p>
+  <input id="gatePass" type="password" placeholder="密码" autocomplete="current-password">
+  <button id="gateBtn" type="button">进入</button>
+  <div id="gateErr"></div>
+</div></div>
 <div class="app">
   <header>
     <div>
@@ -45,11 +56,13 @@
     <input id="file" type="file" accept="image/*,video/*,audio/*" hidden>
     <button id="send" type="submit" disabled>发送</button>
   </form>
-  <div class="hint">消息存在 coax 的云服务器上、无账号验证，别发隐私和密码。</div>
+  <div class="hint">消息和文件存在 coax 的云服务器上，密码别外传。</div>
 </div>
 <script>
 (function(){
   var API = "https://cosmetics-contacted-synopsis-mines.trycloudflare.com";
+  var TOKEN = localStorage.getItem("coax-chat-token") || "";
+  function authHeaders(extra){ var h = extra || {}; h["X-Chat-Token"] = TOKEN; return h; }
   var logEl = document.getElementById("log");
   var statusEl = document.getElementById("status");
   var nickEl = document.getElementById("nick");
@@ -70,7 +83,7 @@
     el.className="msg"+(mine?" me":"");
     var body = m.text ? '<div>'+esc(m.text)+'</div>' : '';
     if(m.media){
-      var src = API + m.media;
+      var src = API + m.media + "?t=" + TOKEN;
       if(m.kind==="image") body += '<a href="'+src+'" target="_blank"><img src="'+src+'" loading="lazy"></a>';
       else if(m.kind==="video") body += '<video src="'+src+'" controls preload="metadata" playsinline></video>';
       else if(m.kind==="audio") body += '<audio src="'+src+'" controls preload="metadata"></audio>';
@@ -80,7 +93,7 @@
   }
   sys("欢迎来到 coax 聊天室 🍯");
   function poll(){
-    fetch(API+"/history").then(function(r){return r.json();}).then(function(d){
+    fetch(API+"/history", {headers:authHeaders()}).then(function(r){return r.json();}).then(function(d){
       (d.messages||[]).forEach(render);
       if(statusEl.textContent==="重连中…"||statusEl.textContent==="连接中…") statusEl.textContent="已连接";
       sendEl.disabled=false;
@@ -88,7 +101,7 @@
   }
   poll();
   setInterval(poll, 500);
-  var es = new EventSource(API+"/events");
+  var es = new EventSource(API+"/events?t="+TOKEN);
   es.onopen = function(){ statusEl.textContent="已连接"; sendEl.disabled=false; };
   es.onerror = function(){ statusEl.textContent="重连中…"; };
   es.addEventListener("online", function(ev){ statusEl.textContent="在线 "+ev.data+" 人"; sendEl.disabled=false; });
@@ -100,7 +113,7 @@
     var nick = nickEl.value.trim() || "路人";
     localStorage.setItem("coax-chat-nick", nick);
     sendEl.disabled=true;
-    fetch(API+"/send", {method:"POST", headers:{"Content-Type":"application/json"},
+    fetch(API+"/send", {method:"POST", headers:authHeaders({"Content-Type":"application/json"}),
       body: JSON.stringify({nick:nick, text:text})})
       .then(function(){ textEl.value=""; textEl.focus(); })
       .catch(function(){ sys("发送失败，服务器可能在重启，稍后再试"); })
@@ -111,20 +124,31 @@
   fileEl.addEventListener("change", function(){
     var f = fileEl.files[0]; fileEl.value="";
     if(!f) return;
-    if(f.size > 20*1024*1024){ sys("文件太大了，上限 20MB"); return; }
     var nick = nickEl.value.trim() || "路人";
     localStorage.setItem("coax-chat-nick", nick);
     sys("上传中… "+f.name);
     var reader = new FileReader();
     reader.onload = function(){
       var b64 = String(reader.result).split(",")[1] || "";
-      fetch(API+"/upload", {method:"POST", headers:{"Content-Type":"application/json"},
+      fetch(API+"/upload", {method:"POST", headers:authHeaders({"Content-Type":"application/json"}),
         body: JSON.stringify({nick:nick, name:f.name, mime:f.type, data:b64})})
         .then(function(r){ if(!r.ok) throw new Error(); poll(); })
         .catch(function(){ sys("上传失败，稍后再试"); });
     };
     reader.readAsDataURL(f);
   });
+  var gate = document.getElementById("gate");
+  if(TOKEN){ gate.style.display = "none"; }
+  function tryEnter(){
+    var pw = document.getElementById("gatePass").value;
+    fetch(API+"/auth", {method:"POST", headers:{"Content-Type":"application/json"},
+      body: JSON.stringify({password:pw})})
+      .then(function(r){ if(!r.ok) throw new Error(); return r.json(); })
+      .then(function(d){ localStorage.setItem("coax-chat-token", d.token); location.reload(); })
+      .catch(function(){ document.getElementById("gateErr").textContent = "密码不对，再想想 🍯"; });
+  }
+  document.getElementById("gateBtn").addEventListener("click", tryEnter);
+  document.getElementById("gatePass").addEventListener("keydown", function(ev){ if(ev.key==="Enter") tryEnter(); });
 })();
 </script>
 </body>
